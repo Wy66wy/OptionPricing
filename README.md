@@ -14,7 +14,7 @@ design and the results it produces:
 - **Matrix pricing**: one generic mechanism that applies any computation
   (prices, greeks, parity checks) to a whole range of parameters
 
-All 93 automated checks in `Main.cpp` pass.
+All 102 automated checks in `Main.cpp` pass.
 
 ---
 
@@ -246,8 +246,9 @@ money. The implementation reproduces this without being told.
 
 Parity is implemented both ways.
 
-*As a calculator* — `ParityPrice()` rearranges `C + Ke^(-rT) = P + S` for
-whichever price is wanted:
+*As a calculator* — `ParityPrice()` rearranges
+`C + Ke^(-rT) = P + Se^((b-r)T)` for whichever price is wanted. For these
+stock options `b = r`, so the last term is just `S`:
 
 | Case | Put from call | Expected | Call from put | Expected |
 |---|---|---|---|---|
@@ -338,6 +339,12 @@ negative, gamma and vega positive.
 
 The put greeks follow from differentiating the put price, or equivalently
 from parity.
+
+Parity is checked here too. Every case in section 3 has `b = r`, where
+`Se^((b-r)T)` is just `S`, so those checks cannot tell the general form
+from the stock-only one. With `b = 0` they can: the put derived from the
+call by parity is 7.676697 and the call derived from the put 12.432845,
+both matching the Black-Scholes prices.
 
 ### 4.2 Delta over a range of S
 
@@ -452,10 +459,25 @@ Three further properties were checked:
   expiry, so it is worth at least as much as the European; a perpetual
   one has no expiry to be limited by.
 
-Two guards handle the degenerate cases. `y1 = 1` means the call's holding
-cost exactly offsets its growth and the option is worth the stock itself;
-`y2 = 0` is the corresponding case for the put. Without them the formulae
-would divide by zero.
+**The formulae only hold on one side of the exercise boundary.** An
+American option may be exercised at once, and beyond a certain level of S
+that is the optimal policy, so there the value is just the payoff:
+
+| | Exercised when | Value there |
+|---|---|---|
+| call | `S >= S** = K y1 / (y1 - 1)` | `S - K` |
+| put | `S <= S* = K y2 / (y2 - 1)` | `K - S` |
+
+For the test data `S** = 145.1` and `S* = 86.1`. Outside those regions
+the formula has no meaning: below `S*` the put formula grows without
+bound as S falls, although a put can never pay more than K. `Price()`
+returns the payoff there instead.
+
+The call has one more limit. With `b >= r`, holding the underlying costs
+nothing net, so the call is never exercised early: at `b = r` it is worth
+the underlying itself, and with `b > r` its value is unbounded. `Price()`
+returns S in the first case and throws in the second, rather than
+returning a meaningless number.
 
 ### 5.2 Prices over a range of S
 
@@ -463,24 +485,20 @@ The same mesh function again, unchanged:
 
 | S | Call | Put |
 |---|---|---|
-| 10 | 0.008262 | 9034894.535861 |
-| 30 | 0.283138 | 9764.831374 |
-| 50 | 1.464480 | 407.786801 |
+| 10 | 0.008262 | 90.000000 |
+| 30 | 0.283138 | 70.000000 |
+| 50 | 1.464480 | 50.000000 |
 
-The put values far below the strike look alarming but are correct. A
-perpetual American put with S = 10 and K = 100 can be exercised
-immediately for 90, and never expires — with sig = 0.1 and b = 0.02 the
-underlying drifts upward, so the formula values the option on a path that
-in this parameter region is a long way from the exercise region. The
-formula is a solution of the time-independent problem and does not
-restrict itself to the region where the solution is economically
-sensible.
+Every point on this mesh lies below the put's exercise boundary of 86.1,
+so the put is exercised at once and is worth exactly its intrinsic value
+`K - S`. The calls are all below their boundary of 145.1, so they come
+from the formula.
 
-What was checked instead: the call rises monotonically in S, the put
-falls monotonically, and **the put is worth at least its intrinsic
-value** `K − S` at every point. The last is the economically meaningful
-constraint for an American option — it may be exercised at once, so it
-can never be worth less than exercising.
+Checked across the range: the call rises monotonically in S, the put
+falls monotonically, the put is never worth less than its intrinsic value
+and never more than the strike. A further set of checks covers the
+boundaries themselves: a call at S = 400 is worth exactly `S - K`, a call
+with `b = r` is worth S, and a call with `b > r` is rejected.
 
 ### 5.3 Perpetual options through the matrix pricer
 
@@ -564,8 +582,9 @@ Invalid parameter r = 0: a perpetual option needs a positive interest rate
 ```
 
 Also rejected: a negative mesh size, mismatched vector lengths in the
-comparison helpers, and a divided-difference step so large that `S − h`
-would be negative. All throw from the `OptionException` hierarchy, so one
+comparison helpers, a divided-difference step so large that `S − h`
+would be negative, and a perpetual call with `b > r`, which has no finite
+value. All throw from the `OptionException` hierarchy, so one
 `catch (const OptionException&)` handles every kind, and `GetMessage()`
 is virtual so the message comes from whichever concrete exception was
 thrown.
@@ -586,4 +605,4 @@ catch site reports both without having to guess.
 | delta call / put | 0.5946 / −0.3566 | 0.594629 / −0.356601 |
 | perpetual call / put | 18.5035 / 3.03106 | 18.503500 / 3.031060 |
 
-**93 checks, 93 passed, 0 failed.**
+**102 checks, 102 passed, 0 failed.**
