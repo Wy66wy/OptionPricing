@@ -170,7 +170,10 @@ double EuropeanOption::Theta() const
 
 // Put-call parity
 
-// C + K exp(-rT) = P + S, rearranged for whichever price is wanted.
+// C + K exp(-rT) = P + S exp((b-r)T), rearranged for whichever price is
+// wanted. For a stock option b = r and the last term is just S; for a
+// futures option b = 0 and it is S exp(-rT). Using S alone would be
+// correct only in the first case.
 //
 // Parity is a no-arbitrage identity, not a model result: it holds whatever
 // process the underlying follows. So agreement between this and the
@@ -179,22 +182,24 @@ double EuropeanOption::Theta() const
 double EuropeanOption::ParityPrice() const
 {
     double price = Price();
+    double carried = S() * std::exp((B() - R()) * T());
+    double strike = K() * std::exp(-R() * T());
 
     if (Type() == OptionType::Call)
     {
-        // Given the call, the put is C + K exp(-rT) - S
-        return price + K() * std::exp(-R() * T()) - S();
+        // Given the call, the put is C + K exp(-rT) - S exp((b-r)T)
+        return price + strike - carried;
     }
 
-    // Given the put, the call is P + S - K exp(-rT)
-    return price + S() - K() * std::exp(-R() * T());
+    // Given the put, the call is P + S exp((b-r)T) - K exp(-rT)
+    return price + carried - strike;
 }
 
 bool EuropeanOption::CheckParity(double callPrice, double putPrice,
     double tolerance) const
 {
     double left = callPrice + K() * std::exp(-R() * T());
-    double right = putPrice + S();
+    double right = putPrice + S() * std::exp((B() - R()) * T());
 
     return std::abs(left - right) < tolerance;
 }
