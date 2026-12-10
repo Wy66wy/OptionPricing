@@ -43,7 +43,7 @@ public:
     double Vega() const;                      // dC/dsig
     double Theta() const;                     // -dC/dT
 
-    // Put-call parity, C + K exp(-rT) = P + S, used two ways.
+    // Put-call parity, C + K exp(-rT) = P + S exp((b-r)T), used two ways.
     //
     // ParityPrice() rearranges it to produce the counterpart price: given a
     // call it returns the put, and the other way round. Note this is not
