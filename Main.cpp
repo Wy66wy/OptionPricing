@@ -336,6 +336,13 @@ int main()
         CheckTrue("put delta is negative", put.Delta() < 0.0);
         CheckTrue("gamma is positive", call.Gamma() > 0.0);
         CheckTrue("vega is positive", call.Vega() > 0.0);
+
+        // Parity with a cost of carry: C + K exp(-rT) = P + S exp((b-r)T).
+        // The four cases above all have b = r, where the last term is just
+        // S, so they cannot tell the two forms apart. This case can.
+        Check("put from call price, b = 0", call.ParityPrice(), put.Price());
+        Check("call from put price, b = 0", put.ParityPrice(), call.Price());
+        CheckTrue("own prices satisfy parity, b = 0", call.CheckParity());
     }
 
     // ----------------------------------------------------------------
@@ -575,6 +582,61 @@ int main()
         }
 
         CheckTrue("perpetual put beats intrinsic value", aboveIntrinsic);
+
+        // ...and never more than the strike, which is the most a put can
+        // ever pay. The whole of this mesh lies below the put's exercise
+        // boundary (about 86 here), where it is exercised at once and is
+        // worth exactly K - S.
+        bool atMostStrike = true;
+
+        for (std::size_t j = 0; j < puts.size(); ++j)
+        {
+            if (puts[j] > perpData.K) atMostStrike = false;
+        }
+
+        CheckTrue("perpetual put never exceeds the strike", atMostStrike);
+        Check("perpetual put below its boundary is K - S",
+            puts.front(), perpData.K - mesh.front());
+    }
+
+    // ----------------------------------------------------------------
+    // Exercise boundaries and the limits of the perpetual call.
+    // ----------------------------------------------------------------
+    Heading("Perpetual exercise boundaries");
+
+    {
+        // Far above its boundary (about 145 here) the call is exercised at
+        // once, so it is worth S - K - and never more than S.
+        OptionData high = perpData;
+        high.S = 400.0;
+        PerpetualAmericanOption deep(high);
+
+        Check("perpetual call above its boundary is S - K",
+            deep.Price(), high.S - high.K);
+        CheckTrue("perpetual call never exceeds S", deep.Price() <= high.S);
+
+        // With b = r the call is never exercised and is worth S.
+        OptionData noCarry = perpData;
+        noCarry.b = noCarry.r;
+
+        Check("perpetual call with b = r is worth S",
+            PerpetualAmericanOption(noCarry).Price(), noCarry.S);
+
+        // With b > r it has no finite value: reported, not returned.
+        OptionData tooHigh = perpData;
+        tooHigh.b = 0.15;
+
+        bool threw = false;
+        try
+        {
+            PerpetualAmericanOption(tooHigh).Price();
+        }
+        catch (const OptionException&)
+        {
+            threw = true;
+        }
+
+        CheckTrue("perpetual call with b > r is rejected", threw);
     }
 
     // ----------------------------------------------------------------
